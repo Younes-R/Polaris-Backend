@@ -1,0 +1,166 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  LAB_MEMBER
+}
+
+enum ResourceModelTrackingType {
+  SERIALIZED
+  BULK
+}
+
+enum SerialiazedStockState {
+  IN_SERVICE
+  OUT_OF_SERVICE
+  IN_MAINTENANCE
+}
+
+enum ResourceRequestType {
+  NEW
+  RESTOCKING
+}
+
+enum ResourceRequestStatus {
+  WAITING_APPROVAL
+  APPROVED
+  NOT_APPROVED
+}
+
+enum ResourceEventType {
+  BREAKDOWN
+  REPAIR
+  PREVENTIVE_MAINTENANCE
+}
+
+enum ResourceAssignmentRequestStatus {
+  PENDING
+  PARTIALLY_APPROVED
+  APPROVED
+  REFUSED
+  CANCELED
+}
+
+enum ItemStatus {
+  PENDING
+  APPROVED
+  REFUSED
+}
+
+model User {
+  userId                             Int                         @id @default(autoincrement())
+  firstName                          String
+  lastName                           String
+  email                              String                      @unique()
+  password                           String
+  phoneNumber                        Int
+  role                               UserRole                    @default(LAB_MEMBER)
+  createdAt                          DateTime                    @default(now())
+  resourceRequests                   ResourceRequest[]
+  resourceEvents                     ResourceEvent[]
+  resourceAssignmentRequests         ResourceAssignmentRequest[] @relation("AssignmentRequester")
+  reviewedresourceAssignmentRequests ResourceAssignmentRequest[] @relation("AssignmentReviewer")
+}
+
+model ResourceModel {
+  resourceModelId        Int                       @id @default(autoincrement())
+  name                   String
+  description            String
+  trackingType           ResourceModelTrackingType
+  lowQuantityThreshold   Int
+  createdAt              DateTime                  @default(now())
+  bulkStocks             BulkStock[]
+  serialiazedStocks      SerialiazedStock[]
+  acquisitions           Acquisition[]
+  resourceRequests       ResourceRequest[]
+  assignmentRequestItems AssignmentRequestItem[]
+}
+
+model BulkStock {
+  bulkStockId     Int           @id @default(autoincrement())
+  serialNumber    String
+  location        String
+  quantity        Int
+  resourceModelId Int
+  resourceModel   ResourceModel @relation(fields: [resourceModelId], references: [resourceModelId])
+  createdAt       DateTime      @default(now())
+}
+
+model SerialiazedStock {
+  serialiazedStockId Int                   @id @default(autoincrement())
+  serialNumber       String
+  location           String
+  state              SerialiazedStockState @default(IN_SERVICE)
+  resourceModelId    Int
+  resourceModel      ResourceModel         @relation(fields: [resourceModelId], references: [resourceModelId])
+  createdAt          DateTime              @default(now())
+  resourceEvents     ResourceEvent[]
+}
+
+model Acquisition {
+  acquisitionId   Int           @id @default(autoincrement())
+  supplier        String
+  quantity        Int
+  acquisitionDate DateTime
+  resourceModelId Int
+  resourceModel   ResourceModel @relation(fields: [resourceModelId], references: [resourceModelId])
+  createdAt       DateTime      @default(now())
+}
+
+model ResourceRequest {
+  resourceRequestId Int                   @id @default(autoincrement())
+  type              ResourceRequestType
+  resourceModelId   Int?
+  resourceModel     ResourceModel?        @relation(fields: [resourceModelId], references: [resourceModelId])
+  status            ResourceRequestStatus @default(WAITING_APPROVAL)
+  userId            Int
+  user              User                  @relation(fields: [userId], references: [userId])
+  createdAt         DateTime              @default(now())
+}
+
+model ResourceEvent {
+  resourceEventId    Int               @id @default(autoincrement())
+  type               ResourceEventType
+  description        String?
+  userId             Int
+  user               User              @relation(fields: [userId], references: [userId])
+  serialiazedStockId Int
+  serialiazedStock   SerialiazedStock  @relation(fields: [serialiazedStockId], references: [serialiazedStockId])
+  createdAt          DateTime          @default(now())
+}
+
+model ResourceAssignmentRequest {
+  ResourceAssignmentRequestId Int                     @id @default(autoincrement())
+  userId                      Int
+  user                        User                    @relation("AssignmentRequester", fields: [userId], references: [userId])
+  purpose                     String
+  location                    String
+  neededByDate                DateTime
+  returnDate                  DateTime
+  reviewedByUserId            Int
+  reviewedByUser              User                    @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
+  createdAt                   DateTime                @default(now())
+  assignmentRequestItems      AssignmentRequestItem[]
+}
+
+model AssignmentRequestItem {
+  AssignmentRequestItemId     Int                       @id @default(autoincrement())
+  resourceModelId             Int
+  resourceModel               ResourceModel             @relation(fields: [resourceModelId], references: [resourceModelId])
+  resourceAssignmentRequestId Int
+  resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId])
+  requestedQuantity           Int
+  status                      ItemStatus                @default(PENDING)
+}
