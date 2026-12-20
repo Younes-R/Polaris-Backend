@@ -8,6 +8,15 @@
 - add unique constraint on serial number cols for serialized and bulk units
 - GET /resourses endpoint does not return certain data needed by frontend: total units, available units
 
+# What To Do If You changed `nest-cli.json`
+
+you may do this to modify OpenAPI/Swagger options. For the change to take effect:
+
+1. close the dev server (or the usual server if in prod env)
+2. delete `/dist` folder
+3. run `pnpm build` to build the app again
+4. start the dev server again
+
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>
