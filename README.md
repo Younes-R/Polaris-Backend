@@ -1,3 +1,10 @@
+# Notes
+
+-[x] verify this works: @IsEnum(ResourceModelTrackingType) on create-resource DTO: it works
+
+- add the logger service to log errors from services
+- add a unique constraint for names of resourceModels
+
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>
