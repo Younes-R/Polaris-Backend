@@ -4,6 +4,9 @@
 
 - add the logger service to log errors from services
 - add a unique constraint for names of resourceModels
+- frontend must provide a way to add serialized and bulk stock units directly (not through creating a new resourceModel or a new acquisition, directly)
+- add unique constraint on serial number cols for serialized and bulk units
+- GET /resourses endpoint does not return certain data needed by frontend: total units, available units
 
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
