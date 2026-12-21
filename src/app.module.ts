@@ -7,9 +7,10 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ResourcesModule } from './resources/resources.module';
 import { ItemsModule } from './items/items.module';
+import { AssignmentsModule } from './assignments/assignments.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, UsersModule, ResourcesModule, ItemsModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, UsersModule, ResourcesModule, ItemsModule, AssignmentsModule],
   controllers: [AppController],
   providers: [AppService],
 })
