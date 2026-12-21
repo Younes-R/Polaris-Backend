@@ -103,6 +103,7 @@ model SerialiazedStock {
   serialNumber       String
   location           String
   state              SerialiazedStockState @default(IN_SERVICE)
+  isAssigned         Boolean               @default(false)
   resourceModelId    Int
   resourceModel      ResourceModel         @relation(fields: [resourceModelId], references: [resourceModelId])
   createdAt          DateTime              @default(now())
@@ -142,16 +143,17 @@ model ResourceEvent {
 }
 
 model ResourceAssignmentRequest {
-  ResourceAssignmentRequestId Int                     @id @default(autoincrement())
+  ResourceAssignmentRequestId Int                             @id @default(autoincrement())
   userId                      Int
-  user                        User                    @relation("AssignmentRequester", fields: [userId], references: [userId])
+  user                        User                            @relation("AssignmentRequester", fields: [userId], references: [userId])
   purpose                     String
   location                    String
+  status                      ResourceAssignmentRequestStatus @default(PENDING)
   neededByDate                DateTime
   returnDate                  DateTime
-  reviewedByUserId            Int
-  reviewedByUser              User                    @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
-  createdAt                   DateTime                @default(now())
+  reviewedByUserId            Int?
+  reviewedByUser              User?                           @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
+  createdAt                   DateTime                        @default(now())
   assignmentRequestItems      AssignmentRequestItem[]
 }
 
@@ -160,7 +162,7 @@ model AssignmentRequestItem {
   resourceModelId             Int
   resourceModel               ResourceModel             @relation(fields: [resourceModelId], references: [resourceModelId])
   resourceAssignmentRequestId Int
-  resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId])
+  resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId], onDelete: Cascade)
   requestedQuantity           Int
   status                      ItemStatus                @default(PENDING)
 }

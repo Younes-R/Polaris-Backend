@@ -1,0 +1,349 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ItemStatus,
+  Prisma,
+  ResourceAssignmentRequestStatus,
+  ResourceModelTrackingType,
+  SerialiazedStockState,
+} from 'src/generated/prisma/client';
+import { CreateAssignmentDto } from './dto/create-assignment.dto';
+import {
+  ReviewAssignmentRequestDto,
+  ReviewItemDecision,
+} from './dto/review-assignment.dto';
+import { DatabaseService } from 'src/database/database.service';
+
+@Injectable()
+export class AssignmentsService {
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  async create(userId: number, dto: CreateAssignmentDto) {
+    const neededByDate = new Date(dto.neededByDate);
+    const returnDate = new Date(dto.returnDate);
+
+    if (returnDate < neededByDate) {
+      throw new BadRequestException(
+        'returnDate must be on or after neededByDate.',
+      );
+    }
+
+    const modelIds = [
+      ...new Set(dto.items.map((item) => item.resourceModelId)),
+    ];
+
+    return this.databaseService.$transaction(async (tx) => {
+      const models = await tx.resourceModel.findMany({
+        where: { resourceModelId: { in: modelIds } },
+        select: { resourceModelId: true },
+      });
+
+      if (models.length !== modelIds.length) {
+        throw new BadRequestException(
+          'One or more resourceModelId values do not exist.',
+        );
+      }
+
+      return tx.resourceAssignmentRequest.create({
+        data: {
+          userId,
+          purpose: dto.purpose.trim(),
+          location: dto.location.trim(),
+          neededByDate,
+          returnDate,
+          status: ResourceAssignmentRequestStatus.PENDING,
+          assignmentRequestItems: {
+            create: dto.items.map((item) => ({
+              resourceModelId: item.resourceModelId,
+              requestedQuantity: item.requestedQuantity,
+              status: ItemStatus.PENDING,
+            })),
+          },
+        },
+        include: { assignmentRequestItems: true },
+      });
+    });
+  }
+
+  async findAll(filters?: {
+    userId?: number;
+    status?: ResourceAssignmentRequestStatus;
+  }) {
+    return this.databaseService.resourceAssignmentRequest.findMany({
+      where: {
+        ...(filters?.userId !== undefined ? { userId: filters.userId } : {}),
+        ...(filters?.status !== undefined ? { status: filters.status } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        assignmentRequestItems: {
+          include: {
+            resourceModel: {
+              select: {
+                resourceModelId: true,
+                name: true,
+                trackingType: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async findOne(id: number) {
+    const request =
+      await this.databaseService.resourceAssignmentRequest.findUnique({
+        where: { ResourceAssignmentRequestId: id },
+        include: {
+          assignmentRequestItems: { include: { resourceModel: true } },
+        },
+      });
+
+    if (!request) {
+      throw new NotFoundException(`Assignment request #${id} not found.`);
+    }
+
+    return request;
+  }
+
+  async remove(id: number) {
+    return this.databaseService.$transaction(async (tx) => {
+      const existing = await tx.resourceAssignmentRequest.findUnique({
+        where: { ResourceAssignmentRequestId: id },
+        select: { ResourceAssignmentRequestId: true, status: true },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(`Assignment request #${id} not found.`);
+      }
+
+      if (existing.status === ResourceAssignmentRequestStatus.APPROVED) {
+        throw new ConflictException(
+          'Approved assignment requests cannot be deleted; cancel it instead.',
+        );
+      }
+
+      await tx.resourceAssignmentRequest.delete({
+        where: { ResourceAssignmentRequestId: id },
+      });
+
+      return { deleted: true, ResourceAssignmentRequestId: id };
+    });
+  }
+
+  async review(
+    id: number,
+    reviewerUserId: number,
+    dto: ReviewAssignmentRequestDto,
+  ) {
+    const seenItemIds = new Set<number>();
+    for (const decision of dto.decisions) {
+      if (seenItemIds.has(decision.assignmentRequestItemId)) {
+        throw new BadRequestException(
+          `Duplicate decision for item #${decision.assignmentRequestItemId}.`,
+        );
+      }
+      seenItemIds.add(decision.assignmentRequestItemId);
+    }
+
+    return this.databaseService.$transaction(async (tx) => {
+      const request = await tx.resourceAssignmentRequest.findUnique({
+        where: { ResourceAssignmentRequestId: id },
+        include: {
+          assignmentRequestItems: {
+            include: { resourceModel: true },
+          },
+        },
+      });
+
+      if (!request) {
+        throw new NotFoundException(`Assignment request #${id} not found.`);
+      }
+
+      if (request.status === ResourceAssignmentRequestStatus.CANCELED) {
+        throw new ConflictException('Canceled requests cannot be reviewed.');
+      }
+
+      const itemMap = new Map(
+        request.assignmentRequestItems.map((item) => [
+          item.AssignmentRequestItemId,
+          item,
+        ]),
+      );
+
+      const finalStatuses = new Map<number, ItemStatus>(
+        request.assignmentRequestItems.map((item) => [
+          item.AssignmentRequestItemId,
+          item.status,
+        ]),
+      );
+
+      for (const decision of dto.decisions) {
+        const item = itemMap.get(decision.assignmentRequestItemId);
+        if (!item) {
+          throw new BadRequestException(
+            `Item #${decision.assignmentRequestItemId} does not belong to request #${id}.`,
+          );
+        }
+
+        if (item.status !== ItemStatus.PENDING) {
+          throw new ConflictException(
+            `Item #${item.AssignmentRequestItemId} has already been reviewed (${item.status}).`,
+          );
+        }
+
+        const nextStatus =
+          decision.decision === ReviewItemDecision.APPROVED
+            ? ItemStatus.APPROVED
+            : ItemStatus.REFUSED;
+
+        if (nextStatus === ItemStatus.APPROVED) {
+          if (
+            item.resourceModel.trackingType ===
+            ResourceModelTrackingType.SERIALIZED
+          ) {
+            const unitIds = decision.serialiazedStockIds ?? [];
+            if (unitIds.length !== item.requestedQuantity) {
+              throw new BadRequestException(
+                `Item #${item.AssignmentRequestItemId} requires ${item.requestedQuantity} serialized unit(s).`,
+              );
+            }
+
+            const claimed = await tx.serialiazedStock.updateMany({
+              where: {
+                serialiazedStockId: { in: unitIds },
+                resourceModelId: item.resourceModelId,
+                state: SerialiazedStockState.IN_SERVICE,
+                isAssigned: false,
+              },
+              data: {
+                isAssigned: true,
+              },
+            });
+
+            if (claimed.count !== unitIds.length) {
+              throw new ConflictException(
+                `One or more units for item #${item.AssignmentRequestItemId} are missing, not IN_SERVICE, or already assigned.`,
+              );
+            }
+          } else {
+            const qtyToDeduct =
+              decision.approvedQuantity ?? item.requestedQuantity;
+            if (qtyToDeduct > item.requestedQuantity) {
+              throw new BadRequestException(
+                `Approved quantity (${qtyToDeduct}) exceeds requested quantity (${item.requestedQuantity}).`,
+              );
+            }
+
+            if (decision.bulkDeductions?.length) {
+              const sum = decision.bulkDeductions.reduce(
+                (acc, d) => acc + d.quantity,
+                0,
+              );
+              if (sum !== qtyToDeduct) {
+                throw new BadRequestException(
+                  `bulkDeductions sum (${sum}) must equal approved quantity (${qtyToDeduct}).`,
+                );
+              }
+
+              for (const d of decision.bulkDeductions) {
+                const updated = await tx.bulkStock.updateMany({
+                  where: {
+                    bulkStockId: d.bulkStockId,
+                    resourceModelId: item.resourceModelId,
+                    quantity: { gte: d.quantity },
+                  },
+                  data: { quantity: { decrement: d.quantity } },
+                });
+                if (updated.count === 0) {
+                  throw new ConflictException(
+                    `Insufficient stock in bulkStockId #${d.bulkStockId}.`,
+                  );
+                }
+              }
+            } else {
+              let remaining = qtyToDeduct;
+              const kits = await tx.bulkStock.findMany({
+                where: {
+                  resourceModelId: item.resourceModelId,
+                  quantity: { gt: 0 },
+                },
+                orderBy: { createdAt: 'asc' },
+              });
+
+              for (const kit of kits) {
+                if (remaining === 0) break;
+                const take = Math.min(kit.quantity, remaining);
+                const updated = await tx.bulkStock.updateMany({
+                  where: {
+                    bulkStockId: kit.bulkStockId,
+                    quantity: { gte: take },
+                  },
+                  data: { quantity: { decrement: take } },
+                });
+                if (updated.count === 0) {
+                  throw new ConflictException(
+                    `Concurrent stock change on bulkStockId #${kit.bulkStockId}.`,
+                  );
+                }
+                remaining -= take;
+              }
+
+              if (remaining > 0) {
+                throw new ConflictException(
+                  `Insufficient bulk stock for resourceModelId #${item.resourceModelId}.`,
+                );
+              }
+            }
+          }
+        }
+
+        await tx.assignmentRequestItem.update({
+          where: { AssignmentRequestItemId: item.AssignmentRequestItemId },
+          data: { status: nextStatus },
+        });
+        finalStatuses.set(item.AssignmentRequestItemId, nextStatus);
+      }
+
+      const statuses = [...finalStatuses.values()];
+      const approvedCount = statuses.filter(
+        (s) => s === ItemStatus.APPROVED,
+      ).length;
+      const refusedCount = statuses.filter(
+        (s) => s === ItemStatus.REFUSED,
+      ).length;
+      const pendingCount = statuses.filter(
+        (s) => s === ItemStatus.PENDING,
+      ).length;
+
+      let nextRequestStatus: ResourceAssignmentRequestStatus;
+      if (pendingCount > 0 && (approvedCount > 0 || refusedCount > 0)) {
+        nextRequestStatus = ResourceAssignmentRequestStatus.PARTIALLY_APPROVED;
+      } else if (approvedCount === statuses.length) {
+        nextRequestStatus = ResourceAssignmentRequestStatus.APPROVED;
+      } else if (refusedCount === statuses.length) {
+        nextRequestStatus = ResourceAssignmentRequestStatus.REFUSED;
+      } else if (approvedCount > 0) {
+        nextRequestStatus = ResourceAssignmentRequestStatus.PARTIALLY_APPROVED;
+      } else {
+        nextRequestStatus = ResourceAssignmentRequestStatus.PENDING;
+      }
+
+      return tx.resourceAssignmentRequest.update({
+        where: { ResourceAssignmentRequestId: id },
+        data: {
+          status: nextRequestStatus,
+          reviewedByUserId: reviewerUserId,
+        },
+        include: {
+          assignmentRequestItems: { include: { resourceModel: true } },
+        },
+      });
+    });
+  }
+}

@@ -7,6 +7,7 @@
 - frontend must provide a way to add serialized and bulk stock units directly (not through creating a new resourceModel or a new acquisition, directly)
 - add unique constraint on serial number cols for serialized and bulk units
 - GET /resourses endpoint does not return certain data needed by frontend: total units, available units
+- [x][SOLVED] GET http://localhost:3000/assignment-requests?status=PENDIN we tried this (PENDIN instead of PENDING) and the server sent a 500 error
 
 # What To Do If You changed `nest-cli.json`
 
