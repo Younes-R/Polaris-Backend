@@ -137,6 +137,7 @@ model ResourceEvent {
   resourceEventId    Int               @id @default(autoincrement())
   type               ResourceEventType
   description        String?
+  idempotencyKey     String?           @unique
   userId             Int
   user               User              @relation(fields: [userId], references: [userId])
   serialiazedStockId Int

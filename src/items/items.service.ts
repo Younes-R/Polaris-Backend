@@ -13,7 +13,12 @@ import {
   UpdateBulkItemDto,
 } from './dto/update-item.dto';
 import { DatabaseService } from 'src/database/database.service';
-import { Prisma } from 'src/generated/prisma/client';
+import {
+  Prisma,
+  ResourceEventType,
+  SerialiazedStockState,
+} from 'src/generated/prisma/client';
+import { CreateResourceEventDto } from './dto/create-resource-event.dto';
 
 @Injectable()
 export class ItemsService {
@@ -171,6 +176,100 @@ export class ItemsService {
       }
       console.error(err);
       throw new InternalServerErrorException();
+    }
+  }
+  async createEvent(
+    serializedStockId: number,
+    userId: number,
+    dto: CreateResourceEventDto,
+    idempotencyKey?: string,
+  ) {
+    const item = await this.databaseService.serialiazedStock.findUnique({
+      where: { serialiazedStockId: serializedStockId },
+      select: { serialiazedStockId: true, state: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException(
+        `Serialized item #${serializedStockId} not found.`,
+      );
+    }
+
+    if (idempotencyKey) {
+      const existing = await this.databaseService.resourceEvent.findFirst({
+        where: {
+          userId,
+          serialiazedStockId: serializedStockId,
+          idempotencyKey,
+        },
+      });
+      if (existing) {
+        return { event: existing, replayed: true };
+      }
+    }
+
+    try {
+      return await this.databaseService.$transaction(async (tx) => {
+        const currentItem = await tx.serialiazedStock.findUnique({
+          where: { serialiazedStockId: serializedStockId },
+          select: { state: true },
+        });
+
+        if (!currentItem) {
+          throw new NotFoundException(
+            `Serialized item #${serializedStockId} not found.`,
+          );
+        }
+
+        const event = await tx.resourceEvent.create({
+          data: {
+            type: dto.type,
+            description: dto.description,
+            idempotencyKey,
+            serialiazedStockId: serializedStockId,
+            userId,
+          },
+        });
+
+        const DEFAULT_EVENT_NEXT_STATE: Partial<
+          Record<ResourceEventType, SerialiazedStockState>
+        > = {
+          [ResourceEventType.BREAKDOWN]: SerialiazedStockState.OUT_OF_SERVICE,
+          [ResourceEventType.REPAIR]: SerialiazedStockState.IN_SERVICE,
+        };
+
+        const resolvedNextState =
+          dto.nextState ?? DEFAULT_EVENT_NEXT_STATE[dto.type];
+
+        if (resolvedNextState && resolvedNextState !== currentItem.state) {
+          await tx.serialiazedStock.update({
+            where: { serialiazedStockId: serializedStockId },
+            data: { state: resolvedNextState },
+          });
+        }
+
+        return { event, replayed: false };
+      });
+    } catch (err: unknown) {
+      if (
+        idempotencyKey &&
+        typeof err === 'object' &&
+        err !== null &&
+        'code' in err &&
+        err.code === 'P2002'
+      ) {
+        const existing = await this.databaseService.resourceEvent.findFirst({
+          where: {
+            userId,
+            serialiazedStockId: serializedStockId,
+            idempotencyKey,
+          },
+        });
+        if (existing) {
+          return { event: existing, replayed: true };
+        }
+      }
+      throw err;
     }
   }
 }
