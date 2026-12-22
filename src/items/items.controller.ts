@@ -7,6 +7,9 @@ import {
   Param,
   Delete,
   ParseIntPipe,
+  HttpCode,
+  HttpStatus,
+  Headers,
 } from '@nestjs/common';
 import { ItemsService } from './items.service';
 import {
@@ -17,6 +20,7 @@ import {
   UpdateSerializedItemDto,
   UpdateBulkItemDto,
 } from './dto/update-item.dto';
+import { CreateResourceEventDto } from './dto/create-resource-event.dto';
 
 @Controller('items')
 export class ItemsController {
@@ -71,6 +75,23 @@ export class ItemsController {
   @Delete('bulk/:id')
   removeBulk(@Param('id', ParseIntPipe) id: number) {
     return this.itemsService.removeBulk(id);
+  }
+
+  @Post(':id/events')
+  @HttpCode(HttpStatus.CREATED)
+  createEvent(
+    @Param('id', ParseIntPipe) serializedStockId: number,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() dto: CreateResourceEventDto,
+    // @CurrentUser() user: AuthUser,
+  ) {
+    const userId = 1; // replace with authenticated user ID
+    return this.itemsService.createEvent(
+      serializedStockId,
+      userId,
+      dto,
+      idempotencyKey?.trim() || undefined,
+    );
   }
 }
 
