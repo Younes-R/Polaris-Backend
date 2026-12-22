@@ -6,8 +6,8 @@
 - add a unique constraint for names of resourceModels
 - frontend must provide a way to add serialized and bulk stock units directly (not through creating a new resourceModel or a new acquisition, directly)
 - add unique constraint on serial number cols for serialized and bulk units
-- GET /resourses endpoint does not return certain data needed by frontend: total units, available units
-- [x][SOLVED] GET http://localhost:3000/assignment-requests?status=PENDIN we tried this (PENDIN instead of PENDING) and the server sent a 500 error
+- [x] [SOLVED] GET /resourses endpoint does not return certain data needed by frontend: total units, available units
+- [x] [SOLVED] GET http://localhost:3000/assignment-requests?status=PENDIN we tried this (PENDIN instead of PENDING) and the server sent a 500 error
 - [] test the review method again first before continuing
 - [] resourceModel or serial/bulk stocks should have imgs that display the equipment, and the users also. search about that (we have the idea of storing the imgs as blob directly in postgresql and serving them from there)
 

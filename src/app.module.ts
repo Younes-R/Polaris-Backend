@@ -8,9 +8,10 @@ import { UsersModule } from './users/users.module';
 import { ResourcesModule } from './resources/resources.module';
 import { ItemsModule } from './items/items.module';
 import { AssignmentsModule } from './assignments/assignments.module';
+import { AcquisitionsModule } from './acquisitions/acquisitions.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, UsersModule, ResourcesModule, ItemsModule, AssignmentsModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, UsersModule, ResourcesModule, ItemsModule, AssignmentsModule, AcquisitionsModule],
   controllers: [AppController],
   providers: [AppService],
 })
