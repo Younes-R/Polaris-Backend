@@ -8,8 +8,10 @@
 - add unique constraint on serial number cols for serialized and bulk units
 - GET /resourses endpoint does not return certain data needed by frontend: total units, available units
 - [x][SOLVED] GET http://localhost:3000/assignment-requests?status=PENDIN we tried this (PENDIN instead of PENDING) and the server sent a 500 error
+- [] test the review method again first before continuing
+- [] resourceModel or serial/bulk stocks should have imgs that display the equipment, and the users also. search about that (we have the idea of storing the imgs as blob directly in postgresql and serving them from there)
 
-# What To Do If You changed `nest-cli.json`
+## What To Do If You changed `nest-cli.json`
 
 you may do this to modify OpenAPI/Swagger options. For the change to take effect:
 
@@ -17,6 +19,8 @@ you may do this to modify OpenAPI/Swagger options. For the change to take effect
 2. delete `/dist` folder
 3. run `pnpm build` to build the app again
 4. start the dev server again
+
+---
 
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>

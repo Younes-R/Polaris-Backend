@@ -17,6 +17,7 @@ import {
   ReviewItemDecision,
 } from './dto/review-assignment.dto';
 import { DatabaseService } from 'src/database/database.service';
+import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
 
 @Injectable()
 export class AssignmentsService {
@@ -231,6 +232,17 @@ export class AssignmentsService {
                 `One or more units for item #${item.AssignmentRequestItemId} are missing, not IN_SERVICE, or already assigned.`,
               );
             }
+
+            await tx.assignmentUnit.createMany({
+              data: unitIds.map((serializedStockId) => ({
+                assignmentReqItemId: item.AssignmentRequestItemId,
+                serializedStockId,
+                bulkStockId: null,
+                allocatedQuantity: 1,
+                returnedQuantity: 0,
+                returnedByDate: null,
+              })),
+            });
           } else {
             const qtyToDeduct =
               decision.approvedQuantity ?? item.requestedQuantity;
@@ -239,6 +251,11 @@ export class AssignmentsService {
                 `Approved quantity (${qtyToDeduct}) exceeds requested quantity (${item.requestedQuantity}).`,
               );
             }
+
+            const bulkAllocations: Array<{
+              bulkStockId: number;
+              quantity: number;
+            }> = [];
 
             if (decision.bulkDeductions?.length) {
               const sum = decision.bulkDeductions.reduce(
@@ -265,6 +282,10 @@ export class AssignmentsService {
                     `Insufficient stock in bulkStockId #${d.bulkStockId}.`,
                   );
                 }
+                bulkAllocations.push({
+                  bulkStockId: d.bulkStockId,
+                  quantity: d.quantity,
+                });
               }
             } else {
               let remaining = qtyToDeduct;
@@ -291,6 +312,10 @@ export class AssignmentsService {
                     `Concurrent stock change on bulkStockId #${kit.bulkStockId}.`,
                   );
                 }
+                bulkAllocations.push({
+                  bulkStockId: kit.bulkStockId,
+                  quantity: take,
+                });
                 remaining -= take;
               }
 
@@ -300,6 +325,17 @@ export class AssignmentsService {
                 );
               }
             }
+
+            await tx.assignmentUnit.createMany({
+              data: bulkAllocations.map((alloc) => ({
+                assignmentReqItemId: item.AssignmentRequestItemId,
+                serializedStockId: null,
+                bulkStockId: alloc.bulkStockId,
+                allocatedQuantity: alloc.quantity,
+                returnedQuantity: 0,
+                returnedByDate: null,
+              })),
+            });
           }
         }
 
@@ -344,6 +380,120 @@ export class AssignmentsService {
           assignmentRequestItems: { include: { resourceModel: true } },
         },
       });
+    });
+  }
+  async returnUnit(
+    requestId: number,
+    itemId: number,
+    unitId: number,
+    dto: ReturnAssignmentUnitDto,
+  ) {
+    return this.databaseService.$transaction(async (tx) => {
+      const unit = await tx.assignmentUnit.findUnique({
+        where: { unitId },
+        include: {
+          assignmentRequestItem: {
+            include: {
+              resourceModel: true,
+            },
+          },
+        },
+      });
+
+      if (!unit) {
+        throw new NotFoundException(`Assignment unit #${unitId} not found.`);
+      }
+
+      if (
+        unit.assignmentReqItemId !== itemId ||
+        unit.assignmentRequestItem.resourceAssignmentRequestId !== requestId
+      ) {
+        throw new BadRequestException(
+          `Unit #${unitId} does not belong to item #${itemId} on request #${requestId}.`,
+        );
+      }
+
+      if (unit.assignmentRequestItem.status !== ItemStatus.APPROVED) {
+        throw new ConflictException(
+          `Cannot return units for item #${itemId} with status ${unit.assignmentRequestItem.status}.`,
+        );
+      }
+
+      const now = new Date();
+      const trackingType =
+        unit.assignmentRequestItem.resourceModel.trackingType;
+
+      if (trackingType === ResourceModelTrackingType.SERIALIZED) {
+        if (unit.serializedStockId === null) {
+          throw new ConflictException(
+            `Unit #${unitId} is missing serializedStockId.`,
+          );
+        }
+
+        if (unit.returnedByDate !== null) {
+          throw new ConflictException(
+            `Serialized unit #${unitId} has already been returned.`,
+          );
+        }
+
+        const nextState = dto.state ?? SerialiazedStockState.IN_SERVICE;
+
+        await tx.serialiazedStock.update({
+          where: { serialiazedStockId: unit.serializedStockId },
+          data: {
+            isAssigned: false,
+            state: nextState,
+          },
+        });
+
+        const updatedUnit = await tx.assignmentUnit.update({
+          where: { unitId },
+          data: {
+            returnedQuantity: 1,
+            returnedByDate: now,
+          },
+        });
+
+        return { unit: updatedUnit, state: nextState };
+      }
+
+      // BULK tracking
+      if (unit.bulkStockId === null) {
+        throw new ConflictException(`Unit #${unitId} is missing bulkStockId.`);
+      }
+
+      const qtyToReturn = dto.quantityToReturn;
+      if (qtyToReturn === undefined) {
+        throw new BadRequestException(
+          'quantityToReturn is required when returning a BULK assignment unit.',
+        );
+      }
+
+      const nextReturnedQty = unit.returnedQuantity + qtyToReturn;
+      if (nextReturnedQty > unit.allocatedQuantity) {
+        throw new ConflictException(
+          `Cannot return ${qtyToReturn} piece(s): only ${unit.allocatedQuantity - unit.returnedQuantity} remaining on unit #${unitId}.`,
+        );
+      }
+
+      await tx.bulkStock.update({
+        where: { bulkStockId: unit.bulkStockId },
+        data: {
+          quantity: { increment: qtyToReturn },
+        },
+      });
+
+      const isFullyReturned = nextReturnedQty === unit.allocatedQuantity;
+
+      const updatedUnit = await tx.assignmentUnit.update({
+        where: { unitId },
+        data: {
+          returnedQuantity: nextReturnedQty,
+          returnedByDate: isFullyReturned ? now : unit.returnedByDate,
+        },
+      });
+
+      return { unit: updatedUnit, fullyReturned: isFullyReturned };
     });
   }
 }
