@@ -89,13 +89,14 @@ model ResourceModel {
 }
 
 model BulkStock {
-  bulkStockId     Int           @id @default(autoincrement())
+  bulkStockId     Int              @id @default(autoincrement())
   serialNumber    String
   location        String
   quantity        Int
   resourceModelId Int
-  resourceModel   ResourceModel @relation(fields: [resourceModelId], references: [resourceModelId])
-  createdAt       DateTime      @default(now())
+  resourceModel   ResourceModel    @relation(fields: [resourceModelId], references: [resourceModelId])
+  createdAt       DateTime         @default(now())
+  assignmentUnits AssignmentUnit[]
 }
 
 model SerialiazedStock {
@@ -108,6 +109,7 @@ model SerialiazedStock {
   resourceModel      ResourceModel         @relation(fields: [resourceModelId], references: [resourceModelId])
   createdAt          DateTime              @default(now())
   resourceEvents     ResourceEvent[]
+  assignmentUnits    AssignmentUnit[]
 }
 
 model Acquisition {
@@ -165,4 +167,25 @@ model AssignmentRequestItem {
   resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId], onDelete: Cascade)
   requestedQuantity           Int
   status                      ItemStatus                @default(PENDING)
+  assignmentUnits             AssignmentUnit[]
+}
+
+model AssignmentUnit {
+  unitId                Int                   @id @default(autoincrement())
+  assignmentReqItemId   Int
+  assignmentRequestItem AssignmentRequestItem @relation(fields: [assignmentReqItemId], references: [AssignmentRequestItemId], onDelete: Cascade)
+
+  // Exactly one of these is populated (enforce via PostgreSQL CHECK constraint)
+  serializedStockId Int?
+  serializedStock   SerialiazedStock? @relation(fields: [serializedStockId], references: [serialiazedStockId])
+  bulkStockId       Int?
+  bulkStock         BulkStock?        @relation(fields: [bulkStockId], references: [bulkStockId])
+
+  // Bulk: allocated quantity at Flow 2 approval; Serialized: 1 (or null)
+  allocatedQuantity Int       @default(1)
+  // Bulk: cumulative returned pieces (0..allocatedQuantity); Serialized: 0 or unused
+  returnedQuantity  Int       @default(0)
+  // Populated when returned (for serialized: 1 unit; for bulk: when fully returned or last return)
+  returnedByDate    DateTime?
+  createdAt         DateTime  @default(now())
 }

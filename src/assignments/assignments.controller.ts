@@ -16,6 +16,7 @@ import { AssignmentsService } from './assignments.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { ReviewAssignmentRequestDto } from './dto/review-assignment.dto';
 import { GetAssignmentRequestsQueryDto } from './dto/get-assignment-query.dto';
+import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
 
 @Controller('assignment-requests')
 export class AssignmentsController {
@@ -59,5 +60,15 @@ export class AssignmentsController {
     // Replace fallback with your authenticated reviewer guard once auth is wired
     const reviewerUserId = req.user?.userId ?? 1;
     return this.assignmentsService.review(id, reviewerUserId, dto);
+  }
+
+  @Post(':requestId/items/:itemId/units/:unitId/return')
+  returnUnit(
+    @Param('requestId', ParseIntPipe) requestId: number,
+    @Param('itemId', ParseIntPipe) itemId: number,
+    @Param('unitId', ParseIntPipe) unitId: number,
+    @Body() dto: ReturnAssignmentUnitDto,
+  ) {
+    return this.assignmentsService.returnUnit(requestId, itemId, unitId, dto);
   }
 }
