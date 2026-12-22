@@ -11,6 +11,7 @@ import {
 import { ResourcesService } from './resources.service';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { UpdateResourceDto } from './dto/update-resource.dto';
+import { CreateResourceWithStockDto } from './dto/create-resource-with-stock.dto';
 
 @Controller('resources')
 export class ResourcesController {
@@ -24,6 +25,16 @@ export class ResourcesController {
   @Get()
   findAll() {
     return this.resourcesService.findAll();
+  }
+
+  @Get('with-stock')
+  findAllWithStock() {
+    return this.resourcesService.findAllWithStock();
+  }
+
+  @Post('with-stock')
+  createWithStock(@Body() dto: CreateResourceWithStockDto) {
+    return this.resourcesService.createWithStock(dto);
   }
 
   @Get(':id')
