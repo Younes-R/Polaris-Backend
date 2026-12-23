@@ -90,6 +90,27 @@ export class AssignmentsService {
                 trackingType: true,
               },
             },
+            assignmentUnits: {
+              include: {
+                serializedStock: {
+                  select: {
+                    serialiazedStockId: true,
+                    serialNumber: true,
+                    location: true,
+                    state: true,
+                    isAssigned: true,
+                  },
+                },
+                bulkStock: {
+                  select: {
+                    bulkStockId: true,
+                    serialNumber: true,
+                    location: true,
+                    quantity: true,
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -101,7 +122,38 @@ export class AssignmentsService {
       await this.databaseService.resourceAssignmentRequest.findUnique({
         where: { ResourceAssignmentRequestId: id },
         include: {
-          assignmentRequestItems: { include: { resourceModel: true } },
+          assignmentRequestItems: {
+            include: {
+              resourceModel: {
+                select: {
+                  resourceModelId: true,
+                  name: true,
+                  trackingType: true,
+                },
+              },
+              assignmentUnits: {
+                include: {
+                  serializedStock: {
+                    select: {
+                      serialiazedStockId: true,
+                      serialNumber: true,
+                      location: true,
+                      state: true,
+                      isAssigned: true,
+                    },
+                  },
+                  bulkStock: {
+                    select: {
+                      bulkStockId: true,
+                      serialNumber: true,
+                      location: true,
+                      quantity: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       });
 

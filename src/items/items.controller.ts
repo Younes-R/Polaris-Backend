@@ -77,6 +77,11 @@ export class ItemsController {
     return this.itemsService.removeBulk(id);
   }
 
+  @Get(':id/events')
+  findEvents(@Param('id', ParseIntPipe) id: number) {
+    return this.itemsService.findEvents(id);
+  }
+
   @Post(':id/events')
   @HttpCode(HttpStatus.CREATED)
   createEvent(
