@@ -272,4 +272,23 @@ export class ItemsService {
       throw err;
     }
   }
+
+  // src/items/items.service.ts
+  async findEvents(serialiazedStockId: number) {
+    const item = await this.databaseService.serialiazedStock.findUnique({
+      where: { serialiazedStockId },
+      select: { serialiazedStockId: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException(
+        `Serialized stock item ${serialiazedStockId} not found`,
+      );
+    }
+
+    return this.databaseService.resourceEvent.findMany({
+      where: { serialiazedStockId: serialiazedStockId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
 }
