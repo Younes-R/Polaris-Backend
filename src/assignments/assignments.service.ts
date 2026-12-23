@@ -175,9 +175,12 @@ export class AssignmentsService {
         throw new NotFoundException(`Assignment request #${id} not found.`);
       }
 
-      if (existing.status === ResourceAssignmentRequestStatus.APPROVED) {
+      if (
+        existing.status === ResourceAssignmentRequestStatus.APPROVED ||
+        existing.status === ResourceAssignmentRequestStatus.PARTIALLY_APPROVED
+      ) {
         throw new ConflictException(
-          'Approved assignment requests cannot be deleted; cancel it instead.',
+          'Approved/Partially approved assignment requests cannot be deleted; cancel it instead.',
         );
       }
 
