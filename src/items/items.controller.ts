@@ -109,7 +109,7 @@ export class ItemsController {
     @Body() dto: CreateResourceEventDto,
     @Req() req,
   ) {
-    const userId = req.userId;
+    const userId = req.user.userId;
     return this.itemsService.createEvent(
       serializedStockId,
       userId,
