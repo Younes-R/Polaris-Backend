@@ -12,7 +12,13 @@ import { ResourcesService } from './resources.service';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { UpdateResourceDto } from './dto/update-resource.dto';
 import { CreateResourceWithStockDto } from './dto/create-resource-with-stock.dto';
+import { UseGuards } from '@nestjs/common';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
+import { Roles } from 'src/auth/roles.decorator';
 
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('resources')
 export class ResourcesController {
   constructor(private readonly resourcesService: ResourcesService) {}
@@ -22,11 +28,13 @@ export class ResourcesController {
     return this.resourcesService.create(createResourceDto);
   }
 
+  @Roles('ADMIN', 'LAB_MEMBER')
   @Get()
   findAll() {
     return this.resourcesService.findAll();
   }
 
+  @Roles('ADMIN', 'LAB_MEMBER')
   @Get('with-stock')
   findAllWithStock() {
     return this.resourcesService.findAllWithStock();
@@ -37,6 +45,7 @@ export class ResourcesController {
     return this.resourcesService.createWithStock(dto);
   }
 
+  @Roles('ADMIN', 'LAB_MEMBER')
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.resourcesService.findOne(id);

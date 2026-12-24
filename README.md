@@ -11,6 +11,11 @@
 - [] test the review method again first before continuing
 - [] resourceModel or serial/bulk stocks should have imgs that display the equipment, and the users also. search about that (we have the idea of storing the imgs as blob directly in postgresql and serving them from there)
 
+- [x] `GET /assignment-requests` should be for ADMIN only. for normal users, a new endpoint `GET /assignment-requests/me`
+- [x] we should update `assignmentsService.findOne` to verify:
+  - if role = 'ADMIN', return as before
+  - if role = 'LAB_MEMBER' and the user created that assignment request, return as usual, else it is a forbidden response
+
 ## What To Do If You changed `nest-cli.json`
 
 you may do this to modify OpenAPI/Swagger options. For the change to take effect:

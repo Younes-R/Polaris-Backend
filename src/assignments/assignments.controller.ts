@@ -10,29 +10,31 @@ import {
   Post,
   Query,
   Req,
+  UseGuards,
 } from '@nestjs/common';
-import { ResourceAssignmentRequestStatus as RequestStatus } from 'src/generated/prisma/enums';
 import { AssignmentsService } from './assignments.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { ReviewAssignmentRequestDto } from './dto/review-assignment.dto';
 import { GetAssignmentRequestsQueryDto } from './dto/get-assignment-query.dto';
 import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
+import { Roles } from 'src/auth/roles.decorator';
 
+@UseGuards(AuthGuard, RolesGuard)
 @Controller('assignment-requests')
 export class AssignmentsController {
   constructor(private readonly assignmentsService: AssignmentsService) {}
 
+  @Roles('ADMIN', 'LAB_MEMBER')
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(
-    @Req() req: { user?: { userId?: number } },
-    @Body() dto: CreateAssignmentDto,
-  ) {
-    // Replace fallback with your authenticated user guard once auth is wired
-    const userId = req.user?.userId ?? 1;
+  create(@Req() req, @Body() dto: CreateAssignmentDto) {
+    const userId = req.user.userId;
     return this.assignmentsService.create(userId, dto);
   }
 
+  @Roles('ADMIN')
   @Get()
   findAll(@Query() query: GetAssignmentRequestsQueryDto) {
     return this.assignmentsService.findAll({
@@ -40,28 +42,39 @@ export class AssignmentsController {
       status: query.status,
     });
   }
-
-  @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.assignmentsService.findOne(id);
+  @Roles('ADMIN', 'LAB_MEMBER')
+  @Get('me')
+  findAllByUserId(@Req() req, @Query() query: GetAssignmentRequestsQueryDto) {
+    return this.assignmentsService.findAll({
+      userId: req.user.userId,
+      status: query.status,
+    });
   }
 
+  @Roles('ADMIN', 'LAB_MEMBER')
+  @Get(':id')
+  findOne(@Req() req, @Param('id', ParseIntPipe) id: number) {
+    return this.assignmentsService.findOne(id, req.user);
+  }
+
+  @Roles('ADMIN')
   @Delete(':id')
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.assignmentsService.remove(id);
   }
 
+  @Roles('ADMIN')
   @Post(':id/review')
   review(
     @Param('id', ParseIntPipe) id: number,
-    @Req() req: { user?: { userId?: number } },
+    @Req() req,
     @Body() dto: ReviewAssignmentRequestDto,
   ) {
-    // Replace fallback with your authenticated reviewer guard once auth is wired
-    const reviewerUserId = req.user?.userId ?? 1;
+    const reviewerUserId = req.user.userId;
     return this.assignmentsService.review(id, reviewerUserId, dto);
   }
 
+  @Roles('ADMIN', 'LAB_MEMBER')
   @Post(':requestId/items/:itemId/units/:unitId/return')
   returnUnit(
     @Param('requestId', ParseIntPipe) requestId: number,
