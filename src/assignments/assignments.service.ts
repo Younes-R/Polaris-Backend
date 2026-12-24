@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,6 +11,7 @@ import {
   ResourceAssignmentRequestStatus,
   ResourceModelTrackingType,
   SerialiazedStockState,
+  UserRole,
 } from 'src/generated/prisma/client';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import {
@@ -117,7 +119,13 @@ export class AssignmentsService {
     });
   }
 
-  async findOne(id: number) {
+  async findOne(
+    id: number,
+    actor: {
+      userId: number;
+      role: UserRole;
+    },
+  ) {
     const request =
       await this.databaseService.resourceAssignmentRequest.findUnique({
         where: { ResourceAssignmentRequestId: id },
@@ -159,6 +167,16 @@ export class AssignmentsService {
 
     if (!request) {
       throw new NotFoundException(`Assignment request #${id} not found.`);
+    }
+
+    const isAdmin = actor.role === 'ADMIN';
+    const isOwner =
+      actor.role === 'LAB_MEMBER' && request.userId === actor.userId;
+
+    if (!isAdmin && !isOwner) {
+      throw new ForbiddenException(
+        'You do not have permission to view this assignment request.',
+      );
     }
 
     return request;

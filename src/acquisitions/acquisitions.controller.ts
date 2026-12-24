@@ -5,10 +5,16 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { AcquisitionsService } from './acquisitions.service';
 import { CreateAcquisitionDto } from './dto/create-acquisition.dto';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
+import { Roles } from 'src/auth/roles.decorator';
 
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('acquisitions')
 export class AcquisitionsController {
   constructor(private readonly acquisitionsService: AcquisitionsService) {}
