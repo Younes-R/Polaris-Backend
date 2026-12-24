@@ -22,7 +22,9 @@ export class AuthService {
   }
 
   async login(email: string, password: string) {
-    const foundUser = await this.usersService.findOneByEmail(email);
+    const foundUser = await this.usersService.findOneByEmail(
+      email.toLowerCase().trim(),
+    );
 
     if (!foundUser) {
       throw new NotFoundException('No users found with this email');
