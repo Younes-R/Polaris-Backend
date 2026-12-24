@@ -20,8 +20,10 @@ import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @UseGuards(AuthGuard, RolesGuard)
+@ApiBearerAuth('bearer')
 @Controller('assignment-requests')
 export class AssignmentsController {
   constructor(private readonly assignmentsService: AssignmentsService) {}

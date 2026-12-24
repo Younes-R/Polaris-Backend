@@ -26,8 +26,10 @@ import { CreateResourceEventDto } from './dto/create-resource-event.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @UseGuards(AuthGuard, RolesGuard)
+@ApiBearerAuth('bearer')
 @Controller('items')
 export class ItemsController {
   constructor(private readonly itemsService: ItemsService) {}
