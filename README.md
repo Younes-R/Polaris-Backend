@@ -1,4 +1,131 @@
-# Notes
+# Polaris Backend (NestJS)
+
+Lightweight, local-first REST API for **Polaris**—a laboratory resource and assignment request management system designed for institutional (school) deployment without mandatory third-party cloud dependencies.
+
+## Tech Stack
+
+- **Framework:** [NestJS](https://nestjs.com/) (TypeScript)
+
+- **Database & ORM:** PostgreSQL + [Prisma](https://www.prisma.io/)
+
+- **Background Queue:** [`pgmq`](https://github.com/tembo-io/pgmq) (PostgreSQL-native message queue via `pg.Pool`)
+
+- **Email Delivery:** `nodemailer` (Mailpit for local dev, Gmail SMTP / App Password for production)
+
+- **Authentication:**
+
+  - Local email/password (`bcryptjs`)
+
+  - Google OAuth2 / OIDC with PKCE (`google-auth-library`)
+
+  - Stateless JWT access tokens (`@nestjs/jwt`)
+
+- **API Docs:** Swagger (`@nestjs/swagger`)
+
+## Architecture Overview
+
+1. **Stateless API with JWT Auth**
+
+   - `cookie-parser` middleware is enabled globally (used for Google OAuth state validation).
+
+   - `POST /auth/login`, `POST /auth/register`, and `POST /auth/google/exchange` issue a JWT `access_token` returned in the JSON body.
+
+   - Protected routes validate the Bearer JWT via `AuthGuard`.
+
+2. **Transactional Background Notifications (`pgmq`)**
+
+   - Domain services (such as assignment request creation) enqueue email jobs _after_ Prisma `$transaction` commits, using a deterministic `dedupeKey` for idempotency.
+
+   - `EmailNotificationWorker` (registered in `MailModule` providers) polls `EMAIL_NOTIFICATIONS_QUEUE`, sends emails via `MailService` (`nodemailer`), and relies on `pgmq` visibility timeouts for retries.
+
+   - Notifications are currently scoped to **admin-only alerts** (e.g., `ASSIGNMENT_CREATED` with requester name, resources/quantities, purpose, `neededByDate`, and `returnDate`) to stay comfortably within free-tier email quotas.
+
+3. **Google OAuth2 / OIDC Flow**
+
+   - `GET /auth/google` generates a PKCE `code_verifier`/`code_challenge`, `state`, and `nonce`, stores `state` in an `HttpOnly` cookie, and redirects to Google.
+
+   - `GET /auth/google/callback` verifies state/nonce/ID token, links or creates the user (defaulting to `LAB_MEMBER`), and redirects to the frontend with a 60s single-use `exchangeCode`.
+
+   - `POST /auth/google/exchange` trades the `exchangeCode` for the `access_token`.
+
+## Key Endpoints
+
+### Auth (`/auth`)
+
+| Method | Endpoint         | Description                                                |
+| ------ | ---------------- | ---------------------------------------------------------- |
+| `POST` | `/auth/register` | Register a new user and return `access_token`              |
+| `POST` | `/auth/login`    | Authenticate with email/password and return `access_token` |
+| `GET`  | `/auth/profile`  | Get authenticated user profile (`AuthGuard`, Bearer JWT)   |
+
+### Google OAuth (`/auth/google`)
+
+| Method | Endpoint                | Description                                                       |
+| ------ | ----------------------- | ----------------------------------------------------------------- |
+| `GET`  | `/auth/google`          | Redirect to Google OIDC consent screen                            |
+| `GET`  | `/auth/google/callback` | Handle Google callback and redirect with single-use exchange code |
+| `POST` | `/auth/google/exchange` | Exchange single-use code for `access_token`                       |
+
+## Environment Variables
+
+Create a `.env` file in the project root:
+
+```
+# Server & Frontend
+NODE_ENV=development
+PORT=3000
+FRONTEND_URL=http://localhost:3001
+
+# Database (PostgreSQL + pgmq)
+DATABASE_URL="postgresql://user:password@localhost:5432/polaris?schema=public"
+
+# JWT
+JWT_SECRET="your-strong-secret"
+
+# Google OAuth2 / OIDC
+GOOGLE_CLIENT_ID="your-google-client-id"
+GOOGLE_CLIENT_SECRET="your-google-client-secret"
+GOOGLE_CALLBACK_URL="http://localhost:3000/auth/google/callback"
+
+# Mail (Dev: Mailpit | Prod: Gmail SMTP / Workspace App Password)
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASS=
+MAIL_FROM="Polaris <no-reply@polaris.local>"
+ADMIN_NOTIFICATION_EMAIL=admin@your-school.edu
+
+```
+
+> **Production Email Note (Google Workspace / Gmail):**
+> Enable 2-Step Verification on the sending account, generate a 16-character **App Password**, and set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`. If your institution disables App Passwords by policy, swap in a free-tier transactional SMTP relay (e.g., Brevo or Resend) with no code changes.
+
+## Getting Started
+
+```
+# 1. Install dependencies
+npm install
+
+# 2. Run Prisma migrations and generate client
+npx prisma migrate dev
+
+# 3. Start local Mailpit (example via Docker) for email testing
+# UI: http://localhost:8025 | SMTP: localhost:1025
+docker run -d --name mailpit -p 8025:8025 -p 1025:1025 axllent/mailpit
+
+# 4. Run the NestJS dev server
+npm run start:dev
+
+```
+
+## Roadmap
+
+- **Local Image Storage:** Store user avatars and `ResourceModel` images on a local mounted volume served via NestJS (no external S3).
+
+- **Two-Stage Approval Flow:** Support `INTERN` requests (`PENDING_SUPERVISOR` → `PENDING_DIRECTOR` → `APPROVED`/`REJECTED`) alongside direct `LAB_MEMBER` requests.
+
+## Dev Notes
 
 -[x] verify this works: @IsEnum(ResourceModelTrackingType) on create-resource DTO: it works
 
@@ -16,7 +143,7 @@
   - if role = 'ADMIN', return as before
   - if role = 'LAB_MEMBER' and the user created that assignment request, return as usual, else it is a forbidden response
 
-## What To Do If You changed `nest-cli.json`
+### What To Do If You changed `nest-cli.json`
 
 you may do this to modify OpenAPI/Swagger options. For the change to take effect:
 
@@ -24,104 +151,3 @@ you may do this to modify OpenAPI/Swagger options. For the change to take effect
 2. delete `/dist` folder
 3. run `pnpm build` to build the app again
 4. start the dev server again
-
----
-
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
-
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
-
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
-
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ pnpm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
