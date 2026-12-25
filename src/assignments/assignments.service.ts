@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -20,10 +21,19 @@ import {
 } from './dto/review-assignment.dto';
 import { DatabaseService } from 'src/database/database.service';
 import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
+import { PgmqService } from 'src/pgmq/pgmq.service';
+import { QueueName } from 'src/pgmq/enums/queue-name.enum';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class AssignmentsService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly pgmqService: PgmqService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  private readonly logger = new Logger(AssignmentsService.name);
 
   async create(userId: number, dto: CreateAssignmentDto) {
     const neededByDate = new Date(dto.neededByDate);
@@ -39,37 +49,90 @@ export class AssignmentsService {
       ...new Set(dto.items.map((item) => item.resourceModelId)),
     ];
 
-    return this.databaseService.$transaction(async (tx) => {
-      const models = await tx.resourceModel.findMany({
-        where: { resourceModelId: { in: modelIds } },
-        select: { resourceModelId: true },
-      });
+    const { createdRequest, requester, itemsSummary } =
+      await this.databaseService.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { userId },
+          select: { firstName: true, lastName: true, email: true },
+        });
 
-      if (models.length !== modelIds.length) {
-        throw new BadRequestException(
-          'One or more resourceModelId values do not exist.',
+        if (!user) {
+          throw new BadRequestException('Requester user not found.');
+        }
+
+        const models = await tx.resourceModel.findMany({
+          where: { resourceModelId: { in: modelIds } },
+          select: { resourceModelId: true, name: true },
+        });
+
+        if (models.length !== modelIds.length) {
+          throw new BadRequestException(
+            'One or more resourceModelId values do not exist.',
+          );
+        }
+
+        const modelNameById = new Map(
+          models.map((m) => [m.resourceModelId, m.name]),
         );
-      }
 
-      return tx.resourceAssignmentRequest.create({
-        data: {
-          userId,
-          purpose: dto.purpose.trim(),
-          location: dto.location.trim(),
-          neededByDate,
-          returnDate,
-          status: ResourceAssignmentRequestStatus.PENDING,
-          assignmentRequestItems: {
-            create: dto.items.map((item) => ({
-              resourceModelId: item.resourceModelId,
-              requestedQuantity: item.requestedQuantity,
-              status: ItemStatus.PENDING,
-            })),
+        const request = await tx.resourceAssignmentRequest.create({
+          data: {
+            userId,
+            purpose: dto.purpose.trim(),
+            location: dto.location.trim(),
+            neededByDate,
+            returnDate,
+            status: ResourceAssignmentRequestStatus.PENDING,
+            assignmentRequestItems: {
+              create: dto.items.map((item) => ({
+                resourceModelId: item.resourceModelId,
+                requestedQuantity: item.requestedQuantity,
+                status: ItemStatus.PENDING,
+              })),
+            },
           },
-        },
-        include: { assignmentRequestItems: true },
+          include: { assignmentRequestItems: true },
+        });
+
+        const summary = request.assignmentRequestItems
+          .map((item) => {
+            const resourceName =
+              modelNameById.get(item.resourceModelId) ??
+              `Resource #${item.resourceModelId}`;
+            return `${resourceName} (x${item.requestedQuantity})`;
+          })
+          .join(', ');
+
+        return {
+          createdRequest: request,
+          requester: user,
+          itemsSummary: summary,
+        };
       });
-    });
+
+    const requesterName = `${requester.firstName} ${requester.lastName}`.trim();
+
+    try {
+      await this.pgmqService.send(QueueName.EMAIL_NOTIFICATIONS_QUEUE, {
+        dedupeKey: `assignment-created-${createdRequest.ResourceAssignmentRequestId}`,
+        to: this.configService.getOrThrow<string>('ADMIN_NOTIFICATION_EMAIL'),
+        template: 'ASSIGNMENT_CREATED',
+        context: {
+          requesterName,
+          resources: itemsSummary,
+          purpose: createdRequest.purpose,
+          neededByDate: createdRequest.neededByDate.toISOString().slice(0, 10),
+          returnDate: createdRequest.returnDate.toISOString().slice(0, 10),
+        },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Failed to enqueue ASSIGNMENT_CREATED email notification',
+        err,
+      );
+    }
+
+    return createdRequest;
   }
 
   async findAll(filters?: {
