@@ -64,8 +64,9 @@ model User {
   firstName                          String
   lastName                           String
   email                              String                      @unique()
-  password                           String
-  phoneNumber                        Int
+  password                           String?
+  googleSub                          String?                     @unique
+  phoneNumber                        Int?
   role                               UserRole                    @default(LAB_MEMBER)
   createdAt                          DateTime                    @default(now())
   resourceRequests                   ResourceRequest[]
@@ -89,13 +90,14 @@ model ResourceModel {
 }
 
 model BulkStock {
-  bulkStockId     Int           @id @default(autoincrement())
+  bulkStockId     Int              @id @default(autoincrement())
   serialNumber    String
   location        String
   quantity        Int
   resourceModelId Int
-  resourceModel   ResourceModel @relation(fields: [resourceModelId], references: [resourceModelId])
-  createdAt       DateTime      @default(now())
+  resourceModel   ResourceModel    @relation(fields: [resourceModelId], references: [resourceModelId])
+  createdAt       DateTime         @default(now())
+  assignmentUnits AssignmentUnit[]
 }
 
 model SerialiazedStock {
@@ -103,10 +105,12 @@ model SerialiazedStock {
   serialNumber       String
   location           String
   state              SerialiazedStockState @default(IN_SERVICE)
+  isAssigned         Boolean               @default(false)
   resourceModelId    Int
   resourceModel      ResourceModel         @relation(fields: [resourceModelId], references: [resourceModelId])
   createdAt          DateTime              @default(now())
   resourceEvents     ResourceEvent[]
+  assignmentUnits    AssignmentUnit[]
 }
 
 model Acquisition {
@@ -134,6 +138,7 @@ model ResourceEvent {
   resourceEventId    Int               @id @default(autoincrement())
   type               ResourceEventType
   description        String?
+  idempotencyKey     String?           @unique
   userId             Int
   user               User              @relation(fields: [userId], references: [userId])
   serialiazedStockId Int
@@ -142,16 +147,17 @@ model ResourceEvent {
 }
 
 model ResourceAssignmentRequest {
-  ResourceAssignmentRequestId Int                     @id @default(autoincrement())
+  ResourceAssignmentRequestId Int                             @id @default(autoincrement())
   userId                      Int
-  user                        User                    @relation("AssignmentRequester", fields: [userId], references: [userId])
+  user                        User                            @relation("AssignmentRequester", fields: [userId], references: [userId])
   purpose                     String
   location                    String
+  status                      ResourceAssignmentRequestStatus @default(PENDING)
   neededByDate                DateTime
   returnDate                  DateTime
-  reviewedByUserId            Int
-  reviewedByUser              User                    @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
-  createdAt                   DateTime                @default(now())
+  reviewedByUserId            Int?
+  reviewedByUser              User?                           @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
+  createdAt                   DateTime                        @default(now())
   assignmentRequestItems      AssignmentRequestItem[]
 }
 
@@ -160,7 +166,28 @@ model AssignmentRequestItem {
   resourceModelId             Int
   resourceModel               ResourceModel             @relation(fields: [resourceModelId], references: [resourceModelId])
   resourceAssignmentRequestId Int
-  resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId])
+  resourceAssignmentRequest   ResourceAssignmentRequest @relation(fields: [resourceAssignmentRequestId], references: [ResourceAssignmentRequestId], onDelete: Cascade)
   requestedQuantity           Int
   status                      ItemStatus                @default(PENDING)
+  assignmentUnits             AssignmentUnit[]
+}
+
+model AssignmentUnit {
+  unitId                Int                   @id @default(autoincrement())
+  assignmentReqItemId   Int
+  assignmentRequestItem AssignmentRequestItem @relation(fields: [assignmentReqItemId], references: [AssignmentRequestItemId], onDelete: Cascade)
+
+  // Exactly one of these is populated (enforce via PostgreSQL CHECK constraint)
+  serializedStockId Int?
+  serializedStock   SerialiazedStock? @relation(fields: [serializedStockId], references: [serialiazedStockId])
+  bulkStockId       Int?
+  bulkStock         BulkStock?        @relation(fields: [bulkStockId], references: [bulkStockId])
+
+  // Bulk: allocated quantity at Flow 2 approval; Serialized: 1 (or null)
+  allocatedQuantity Int       @default(1)
+  // Bulk: cumulative returned pieces (0..allocatedQuantity); Serialized: 0 or unused
+  returnedQuantity  Int       @default(0)
+  // Populated when returned (for serialized: 1 unit; for bulk: when fully returned or last return)
+  returnedByDate    DateTime?
+  createdAt         DateTime  @default(now())
 }
