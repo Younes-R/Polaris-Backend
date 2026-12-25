@@ -64,8 +64,9 @@ model User {
   firstName                          String
   lastName                           String
   email                              String                      @unique()
-  password                           String
-  phoneNumber                        Int
+  password                           String?
+  googleSub                          String?                     @unique
+  phoneNumber                        Int?
   role                               UserRole                    @default(LAB_MEMBER)
   createdAt                          DateTime                    @default(now())
   resourceRequests                   ResourceRequest[]

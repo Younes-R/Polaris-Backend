@@ -30,6 +30,9 @@ export class AuthService {
       throw new NotFoundException('No users found with this email');
     }
 
+    if (!foundUser.password)
+      throw new BadRequestException('This account uses Google Sign-In.');
+
     const isPasswordValid = await bcrypt.compare(password, foundUser.password);
 
     if (!isPasswordValid) {
