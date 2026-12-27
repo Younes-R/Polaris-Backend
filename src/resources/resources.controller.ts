@@ -30,13 +30,13 @@ export class ResourcesController {
     return this.resourcesService.create(createResourceDto);
   }
 
-  @Roles('ADMIN', 'LAB_MEMBER')
+  @Roles('ADMIN', 'LAB_MEMBER', 'INTERN')
   @Get()
   findAll() {
     return this.resourcesService.findAll();
   }
 
-  @Roles('ADMIN', 'LAB_MEMBER')
+  @Roles('ADMIN', 'LAB_MEMBER', 'INTERN')
   @Get('with-stock')
   findAllWithStock() {
     return this.resourcesService.findAllWithStock();
@@ -47,7 +47,7 @@ export class ResourcesController {
     return this.resourcesService.createWithStock(dto);
   }
 
-  @Roles('ADMIN', 'LAB_MEMBER')
+  @Roles('ADMIN', 'LAB_MEMBER', 'INTERN')
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.resourcesService.findOne(id);

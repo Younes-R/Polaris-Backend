@@ -24,6 +24,11 @@ import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
 import { PgmqService } from 'src/pgmq/pgmq.service';
 import { QueueName } from 'src/pgmq/enums/queue-name.enum';
 import { ConfigService } from '@nestjs/config';
+import {
+  SupervisorReviewAssignmentDto,
+  SupervisorReviewDecision,
+} from './dto/supervisor-review-assignment.dto';
+import { EmailJobPayload } from 'src/mail/interfaces/email-job.interface';
 
 @Injectable()
 export class AssignmentsService {
@@ -34,6 +39,42 @@ export class AssignmentsService {
   ) {}
 
   private readonly logger = new Logger(AssignmentsService.name);
+
+  private async enqueueAssignmentCreated(
+    request: {
+      ResourceAssignmentRequestId: number;
+      purpose: string;
+      neededByDate: Date;
+      returnDate: Date;
+    },
+    requesterName: string,
+    itemsSummary: string,
+    recipientEmail: string,
+    stage: NonNullable<EmailJobPayload['stage']>,
+  ) {
+    try {
+      await this.pgmqService.send(QueueName.EMAIL_NOTIFICATIONS_QUEUE, {
+        dedupeKey: `assignment-${stage.toLowerCase()}-${request.ResourceAssignmentRequestId}`,
+        to: recipientEmail,
+        recipientEmail,
+        template: 'ASSIGNMENT_CREATED',
+        stage,
+        context: {
+          requesterName,
+          resources: itemsSummary,
+          purpose: request.purpose,
+          neededByDate: request.neededByDate.toISOString().slice(0, 10),
+          returnDate: request.returnDate.toISOString().slice(0, 10),
+          stage,
+        },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Failed to enqueue ${stage} ASSIGNMENT_CREATED email notification`,
+        err,
+      );
+    }
+  }
 
   async create(userId: number, dto: CreateAssignmentDto) {
     const neededByDate = new Date(dto.neededByDate);
@@ -49,15 +90,66 @@ export class AssignmentsService {
       ...new Set(dto.items.map((item) => item.resourceModelId)),
     ];
 
-    const { createdRequest, requester, itemsSummary } =
+    const {
+      createdRequest,
+      requester,
+      itemsSummary,
+      recipientEmail,
+      stage,
+    } =
       await this.databaseService.$transaction(async (tx) => {
         const user = await tx.user.findUnique({
           where: { userId },
-          select: { firstName: true, lastName: true, email: true },
+          select: {
+            firstName: true,
+            lastName: true,
+            email: true,
+            role: true,
+            supervisorId: true,
+          },
         });
 
         if (!user) {
           throw new BadRequestException('Requester user not found.');
+        }
+
+        if (user.role === UserRole.WAITING_ASSIGNMENT) {
+          throw new ForbiddenException(
+            'Your account must be assigned a role before creating assignment requests.',
+          );
+        }
+
+        let requestStatus: ResourceAssignmentRequestStatus =
+          ResourceAssignmentRequestStatus.PENDING;
+        let recipientEmail = this.configService.getOrThrow<string>(
+          'ADMIN_NOTIFICATION_EMAIL',
+        );
+        let stage: NonNullable<EmailJobPayload['stage']> = 'ADMIN_REVIEW';
+
+        if (user.role === UserRole.LAB_MEMBER) {
+          requestStatus = ResourceAssignmentRequestStatus.PENDING_ADMIN;
+        } else if (user.role === UserRole.INTERN) {
+          if (user.supervisorId === null) {
+            throw new BadRequestException(
+              'Intern accounts must have a supervisor before creating assignment requests.',
+            );
+          }
+
+          const supervisor = await tx.user.findUnique({
+            where: { userId: user.supervisorId },
+            select: { role: true, email: true },
+          });
+
+          if (!supervisor || supervisor.role !== UserRole.LAB_MEMBER) {
+            throw new BadRequestException(
+              'The intern supervisor must be an existing LAB_MEMBER.',
+            );
+          }
+
+          requestStatus =
+            ResourceAssignmentRequestStatus.PENDING_SUPERVISOR;
+          recipientEmail = supervisor.email;
+          stage = 'SUPERVISOR_REVIEW';
         }
 
         const models = await tx.resourceModel.findMany({
@@ -82,7 +174,7 @@ export class AssignmentsService {
             location: dto.location.trim(),
             neededByDate,
             returnDate,
-            status: ResourceAssignmentRequestStatus.PENDING,
+            status: requestStatus,
             assignmentRequestItems: {
               create: dto.items.map((item) => ({
                 resourceModelId: item.resourceModelId,
@@ -107,42 +199,64 @@ export class AssignmentsService {
           createdRequest: request,
           requester: user,
           itemsSummary: summary,
+          recipientEmail,
+          stage,
         };
       });
 
     const requesterName = `${requester.firstName} ${requester.lastName}`.trim();
-
-    try {
-      await this.pgmqService.send(QueueName.EMAIL_NOTIFICATIONS_QUEUE, {
-        dedupeKey: `assignment-created-${createdRequest.ResourceAssignmentRequestId}`,
-        to: this.configService.getOrThrow<string>('ADMIN_NOTIFICATION_EMAIL'),
-        template: 'ASSIGNMENT_CREATED',
-        context: {
-          requesterName,
-          resources: itemsSummary,
-          purpose: createdRequest.purpose,
-          neededByDate: createdRequest.neededByDate.toISOString().slice(0, 10),
-          returnDate: createdRequest.returnDate.toISOString().slice(0, 10),
-        },
-      });
-    } catch (err) {
-      this.logger.error(
-        'Failed to enqueue ASSIGNMENT_CREATED email notification',
-        err,
-      );
-    }
+    await this.enqueueAssignmentCreated(
+      createdRequest,
+      requesterName,
+      itemsSummary,
+      recipientEmail,
+      stage,
+    );
 
     return createdRequest;
   }
 
-  async findAll(filters?: {
-    userId?: number;
-    status?: ResourceAssignmentRequestStatus;
-  }) {
+  async findAll(
+    actor: { userId: number; role: UserRole },
+    filters?: {
+      userId?: number;
+      status?: ResourceAssignmentRequestStatus;
+    },
+  ) {
+    let visibilityWhere: Prisma.ResourceAssignmentRequestWhereInput;
+
+    if (actor.role === UserRole.ADMIN) {
+      visibilityWhere = {
+        OR: [
+          { user: { is: { role: UserRole.LAB_MEMBER } } },
+          {
+            user: { is: { role: UserRole.INTERN } },
+            status: {
+              not: ResourceAssignmentRequestStatus.PENDING_SUPERVISOR,
+            },
+          },
+        ],
+      };
+    } else if (actor.role === UserRole.LAB_MEMBER) {
+      visibilityWhere = {
+        OR: [
+          { userId: actor.userId },
+          { user: { is: { supervisorId: actor.userId } } },
+        ],
+      };
+    } else if (actor.role === UserRole.INTERN) {
+      visibilityWhere = { userId: actor.userId };
+    } else {
+      throw new ForbiddenException(
+        'Your account cannot view assignment requests.',
+      );
+    }
+
     return this.databaseService.resourceAssignmentRequest.findMany({
       where: {
         ...(filters?.userId !== undefined ? { userId: filters.userId } : {}),
         ...(filters?.status !== undefined ? { status: filters.status } : {}),
+        AND: [visibilityWhere],
       },
       orderBy: { createdAt: 'desc' },
       include: {
@@ -225,6 +339,9 @@ export class AssignmentsService {
               },
             },
           },
+          user: {
+            select: { role: true, supervisorId: true },
+          },
         },
       });
 
@@ -234,15 +351,22 @@ export class AssignmentsService {
 
     const isAdmin = actor.role === 'ADMIN';
     const isOwner =
-      actor.role === 'LAB_MEMBER' && request.userId === actor.userId;
+      (actor.role === UserRole.LAB_MEMBER ||
+        actor.role === UserRole.INTERN) &&
+      request.userId === actor.userId;
+    const isSupervisor =
+      actor.role === UserRole.LAB_MEMBER &&
+      request.user.role === UserRole.INTERN &&
+      request.user.supervisorId === actor.userId;
 
-    if (!isAdmin && !isOwner) {
+    if (!isAdmin && !isOwner && !isSupervisor) {
       throw new ForbiddenException(
         'You do not have permission to view this assignment request.',
       );
     }
 
-    return request;
+    const { user: _requester, ...requestData } = request;
+    return requestData;
   }
 
   async remove(id: number) {
@@ -271,6 +395,101 @@ export class AssignmentsService {
 
       return { deleted: true, ResourceAssignmentRequestId: id };
     });
+  }
+
+  async supervisorReview(
+    id: number,
+    reviewerUserId: number,
+    dto: SupervisorReviewAssignmentDto,
+  ) {
+    const adminNotificationEmail = this.configService.getOrThrow<string>(
+      'ADMIN_NOTIFICATION_EMAIL',
+    );
+    const result = await this.databaseService.$transaction(async (tx) => {
+      const request = await tx.resourceAssignmentRequest.findUnique({
+        where: { ResourceAssignmentRequestId: id },
+        include: {
+          user: {
+            select: {
+              userId: true,
+              firstName: true,
+              lastName: true,
+              role: true,
+              supervisorId: true,
+            },
+          },
+          assignmentRequestItems: {
+            include: {
+              resourceModel: { select: { name: true } },
+            },
+          },
+        },
+      });
+
+      if (!request) {
+        throw new NotFoundException(`Assignment request #${id} not found.`);
+      }
+
+      if (
+        request.user.role !== UserRole.INTERN ||
+        request.user.supervisorId !== reviewerUserId
+      ) {
+        throw new ForbiddenException(
+          'You can only review requests from interns you supervise.',
+        );
+      }
+
+      if (
+        request.status !==
+        ResourceAssignmentRequestStatus.PENDING_SUPERVISOR
+      ) {
+        throw new ConflictException(
+          'Only requests pending supervisor review can be reviewed here.',
+        );
+      }
+
+      const approved = dto.decision === SupervisorReviewDecision.APPROVE;
+      const updatedRequest = await tx.resourceAssignmentRequest.update({
+        where: { ResourceAssignmentRequestId: id },
+        data: {
+          status: approved
+            ? ResourceAssignmentRequestStatus.PENDING_ADMIN
+            : ResourceAssignmentRequestStatus.REFUSED,
+          reviewedByUserId2: reviewerUserId,
+        },
+        include: {
+          assignmentRequestItems: { include: { resourceModel: true } },
+        },
+      });
+
+      return {
+        updatedRequest,
+        notification: approved
+          ? {
+              requesterName:
+                `${request.user.firstName} ${request.user.lastName}`.trim(),
+              itemsSummary: request.assignmentRequestItems
+                .map(
+                  (item) =>
+                    `${item.resourceModel.name} (x${item.requestedQuantity})`,
+                )
+                .join(', '),
+            }
+          : null,
+      };
+    });
+
+    if (result.notification) {
+      await this.enqueueAssignmentCreated(
+        result.updatedRequest,
+        result.notification.requesterName,
+        result.notification.itemsSummary,
+        adminNotificationEmail,
+        'ADMIN_REVIEW',
+      );
+    }
+
+    return result.updatedRequest;
   }
 
   async review(
@@ -304,6 +523,15 @@ export class AssignmentsService {
 
       if (request.status === ResourceAssignmentRequestStatus.CANCELED) {
         throw new ConflictException('Canceled requests cannot be reviewed.');
+      }
+
+      if (
+        request.status ===
+        ResourceAssignmentRequestStatus.PENDING_SUPERVISOR
+      ) {
+        throw new BadRequestException(
+          'This request must be reviewed by its supervisor first.',
+        );
       }
 
       const itemMap = new Map(

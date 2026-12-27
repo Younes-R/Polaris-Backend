@@ -15,6 +15,8 @@ datasource db {
 enum UserRole {
   ADMIN
   LAB_MEMBER
+  WAITING_ASSIGNMENT
+  INTERN
 }
 
 enum ResourceModelTrackingType {
@@ -51,6 +53,8 @@ enum ResourceAssignmentRequestStatus {
   APPROVED
   REFUSED
   CANCELED
+  PENDING_SUPERVISOR
+  PENDING_ADMIN
 }
 
 enum ItemStatus {
@@ -68,11 +72,15 @@ model User {
   googleSub                          String?                     @unique
   phoneNumber                        Int?
   role                               UserRole                    @default(LAB_MEMBER)
+  supervisorId                       Int?
+  supervisor                         User?                       @relation("InternSupervisor", fields: [supervisorId], references: [userId])
   createdAt                          DateTime                    @default(now())
   resourceRequests                   ResourceRequest[]
+  supervisedUsers                    User[]                      @relation("InternSupervisor")
   resourceEvents                     ResourceEvent[]
   resourceAssignmentRequests         ResourceAssignmentRequest[] @relation("AssignmentRequester")
   reviewedresourceAssignmentRequests ResourceAssignmentRequest[] @relation("AssignmentReviewer")
+  reviewedByUser2AssignmentRequests  ResourceAssignmentRequest[] @relation("AssignmentSupervisorReviewer")
 }
 
 model ResourceModel {
@@ -157,6 +165,8 @@ model ResourceAssignmentRequest {
   returnDate                  DateTime
   reviewedByUserId            Int?
   reviewedByUser              User?                           @relation("AssignmentReviewer", fields: [reviewedByUserId], references: [userId])
+  reviewedByUserId2           Int?
+  reviewedByUser2             User?                           @relation("AssignmentSupervisorReviewer", fields: [reviewedByUserId2], references: [userId])
   createdAt                   DateTime                        @default(now())
   assignmentRequestItems      AssignmentRequestItem[]
 }

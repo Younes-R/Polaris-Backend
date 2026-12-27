@@ -139,7 +139,7 @@ export class GoogleAuthService {
     const lastName =
       payload.family_name ?? payload.name?.split(' ').slice(1).join(' ') ?? '';
 
-    // 3. Find or link user (always default new users to LAB_MEMBER)
+    // 3. Find or link user (new users must be assigned a role before access)
     let user = await this.databaseService.user.findUnique({
       where: { googleSub },
     });
@@ -161,7 +161,7 @@ export class GoogleAuthService {
             firstName,
             lastName,
             googleSub,
-            role: UserRole.LAB_MEMBER,
+            role: UserRole.WAITING_ASSIGNMENT,
           },
         });
       }

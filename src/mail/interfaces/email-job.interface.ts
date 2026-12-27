@@ -9,6 +9,8 @@ export type EmailTemplate =
 export interface EmailJobPayload {
   dedupeKey: string;
   to: string;
+  recipientEmail?: string;
   template: EmailTemplate;
+  stage?: 'SUPERVISOR_REVIEW' | 'ADMIN_REVIEW';
   context: Record<string, string | number>;
 }

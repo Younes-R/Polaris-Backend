@@ -71,7 +71,13 @@ export class EmailNotificationWorker implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      await this.mailService.sendEmail(msg.message);
+      const stage = msg.message.stage ?? 'ADMIN_REVIEW';
+      await this.mailService.sendEmail({
+        ...msg.message,
+        to: msg.message.recipientEmail ?? msg.message.to,
+        stage,
+        context: { ...msg.message.context, stage },
+      });
       await this.pgmqService.delete(QueueName.EMAIL_NOTIFICATIONS_QUEUE, msgId);
     } catch (err) {
       this.logger.error(
