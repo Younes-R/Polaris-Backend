@@ -11,6 +11,7 @@ import * as bcrypt from 'bcryptjs';
 import { Prisma } from '../generated/prisma/client';
 import { UserRole } from '../generated/prisma/enums';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
 export class UsersService {
@@ -130,7 +131,7 @@ export class UsersService {
           },
         },
       });
-    } catch (err: unknown) {
+    } catch (err: any) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2025'
@@ -138,6 +139,61 @@ export class UsersService {
         throw new NotFoundException(`User #${userId} not found.`);
       }
       throw err;
+    }
+  }
+
+  async getProfile(userId: number) {
+    try {
+      return await this.databaseService.user.findUnique({
+        where: {
+          userId,
+        },
+        select: {
+          userId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          phoneNumber: true,
+          supervisorId: true,
+          supervisor: {
+            select: {
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
+          },
+        },
+      });
+    } catch (err: any) {
+      console.error(err);
+      throw new InternalServerErrorException();
+    }
+  }
+
+  async updateProfile(userId: number, updateProfileDto: UpdateProfileDto) {
+    try {
+      return await this.databaseService.user.update({
+        where: { userId },
+        data: updateProfileDto,
+        select: {
+          userId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          phoneNumber: true,
+        },
+      });
+    } catch (err: any) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2025'
+      ) {
+        throw new NotFoundException(`User #${userId} not found.`);
+      }
+      console.error(err);
+      throw new InternalServerErrorException();
     }
   }
 }
