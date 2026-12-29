@@ -1,5 +1,5 @@
 import { IsEnum, IsInt, IsOptional, Min } from 'class-validator';
-import { SerialiazedStockState } from 'src/generated/prisma/client';
+import { SerialiazedStockState } from '../../generated/prisma/client';
 
 export class ReturnAssignmentUnitDto {
   /** Required for BULK units; ignored/omitted for SERIALIZED units (always 1) */

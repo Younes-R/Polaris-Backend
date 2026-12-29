@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, Min } from 'class-validator';
-import { ResourceAssignmentRequestStatus } from 'src/generated/prisma/client';
+import { ResourceAssignmentRequestStatus } from '../../generated/prisma/client';
 
 export class GetAssignmentRequestsQueryDto {
   @IsOptional()

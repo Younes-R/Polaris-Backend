@@ -1,17 +1,17 @@
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
-import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
+import { AppModule } from './app.module';
 
-async function bootstrap() {
+export async function createNestApp(): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.enableShutdownHooks();
 
   app.use(cookieParser());
   app.enableCors({
-    origin: ['http://localhost:3001'],
+    origin: ['http://localhost:3001', process.env.FRONTEND_URL],
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -34,6 +34,14 @@ async function bootstrap() {
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, documentFactory);
 
+  return app;
+}
+
+async function bootstrap() {
+  const app = await createNestApp();
   await app.listen(process.env.PORT ?? 3000);
 }
-bootstrap();
+
+if (require.main === module) {
+  bootstrap();
+}

@@ -18,9 +18,9 @@ import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { ReviewAssignmentRequestDto } from './dto/review-assignment.dto';
 import { GetAssignmentRequestsQueryDto } from './dto/get-assignment-query.dto';
 import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
-import { AuthGuard } from 'src/auth/auth.guard';
-import { RolesGuard } from 'src/auth/roles.guard';
-import { Roles } from 'src/auth/roles.decorator';
+import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { SupervisorReviewAssignmentDto } from './dto/supervisor-review-assignment.dto';
 

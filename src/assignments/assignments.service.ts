@@ -13,22 +13,22 @@ import {
   ResourceModelTrackingType,
   SerialiazedStockState,
   UserRole,
-} from 'src/generated/prisma/client';
+} from '../generated/prisma/client';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import {
   ReviewAssignmentRequestDto,
   ReviewItemDecision,
 } from './dto/review-assignment.dto';
-import { DatabaseService } from 'src/database/database.service';
+import { DatabaseService } from '../database/database.service';
 import { ReturnAssignmentUnitDto } from './dto/return-assignment-unit.dto';
-import { PgmqService } from 'src/pgmq/pgmq.service';
-import { QueueName } from 'src/pgmq/enums/queue-name.enum';
+import { PgmqService } from '../pgmq/pgmq.service';
+import { QueueName } from '../pgmq/enums/queue-name.enum';
 import { ConfigService } from '@nestjs/config';
 import {
   SupervisorReviewAssignmentDto,
   SupervisorReviewDecision,
 } from './dto/supervisor-review-assignment.dto';
-import { EmailJobPayload } from 'src/mail/interfaces/email-job.interface';
+import { EmailJobPayload } from '../mail/interfaces/email-job.interface';
 
 @Injectable()
 export class AssignmentsService {
