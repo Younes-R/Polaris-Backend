@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { createNestApp } from '../src/main';
 
-let cachedServer: ((req: IncomingMessage, res: ServerResponse) => void) | null =
-  null;
+type HttpHandler = (req: IncomingMessage, res: ServerResponse) => void;
+
+let cachedServer: HttpHandler | null = null;
 
 export default async function handler(
   req: IncomingMessage,
@@ -11,7 +12,9 @@ export default async function handler(
   if (!cachedServer) {
     const app = await createNestApp();
     await app.init();
-    cachedServer = app.getHttpAdapter().getInstance();
+    cachedServer = app.getHttpAdapter().getInstance() as HttpHandler;
   }
-  return cachedServer(req, res);
+
+  const server = cachedServer;
+  return server(req, res);
 }
