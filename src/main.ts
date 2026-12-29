@@ -11,7 +11,7 @@ export async function createNestApp(): Promise<INestApplication> {
 
   app.use(cookieParser());
   app.enableCors({
-    origin: ['http://localhost:3001', process.env.FRONTEND_ORIGIN], // add your Vercel frontend URL here too
+    origin: ['http://localhost:3001', process.env.FRONTEND_URL],
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
