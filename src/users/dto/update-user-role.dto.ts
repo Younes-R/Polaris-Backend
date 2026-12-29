@@ -1,5 +1,5 @@
 import { IsEnum, IsInt, IsOptional, Min } from 'class-validator';
-import { UserRole } from 'src/generated/prisma/enums';
+import { UserRole } from '../../generated/prisma/enums';
 
 export class UpdateUserRoleDto {
   @IsEnum(UserRole)

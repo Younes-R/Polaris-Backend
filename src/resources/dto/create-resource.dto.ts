@@ -1,4 +1,4 @@
-import { ResourceModelTrackingType } from 'src/generated/prisma/enums';
+import { ResourceModelTrackingType } from '../../generated/prisma/enums';
 import { IsNotEmpty, IsString, IsEnum, IsNumber } from 'class-validator';
 
 export class CreateResourceDto {

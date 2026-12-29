@@ -2,7 +2,7 @@ import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import {
   ResourceEventType,
   SerialiazedStockState,
-} from 'src/generated/prisma/client';
+} from '../../generated/prisma/client';
 
 export class CreateResourceEventDto {
   @IsEnum(ResourceEventType)

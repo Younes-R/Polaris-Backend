@@ -4,9 +4,9 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { QueueName } from 'src/pgmq/enums/queue-name.enum';
-import { PGMQMessage } from 'src/pgmq/interfaces/pgmq-message.interface';
-import { PgmqService } from 'src/pgmq/pgmq.service';
+import { QueueName } from '../pgmq/enums/queue-name.enum';
+import { PGMQMessage } from '../pgmq/interfaces/pgmq-message.interface';
+import { PgmqService } from '../pgmq/pgmq.service';
 import { MailService } from './mail.service';
 import { EmailJobPayload } from './interfaces/email-job.interface';
 

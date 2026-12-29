@@ -8,8 +8,8 @@ import {
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { UpdateResourceDto } from './dto/update-resource.dto';
 import { CreateResourceWithStockDto } from './dto/create-resource-with-stock.dto';
-import { DatabaseService } from 'src/database/database.service';
-import { Prisma } from 'src/generated/prisma/client';
+import { DatabaseService } from '../database/database.service';
+import { Prisma } from '../generated/prisma/client';
 
 @Injectable()
 export class ResourcesService {

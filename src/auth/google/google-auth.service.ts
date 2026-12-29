@@ -7,8 +7,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
 import { randomBytes, createHash } from 'crypto';
-import { DatabaseService } from 'src/database/database.service';
-import { UserRole } from 'src/generated/prisma/enums';
+import { DatabaseService } from '../../database/database.service';
+import { UserRole } from '../../generated/prisma/enums';
 
 interface PendingOAuth {
   nonce: string;

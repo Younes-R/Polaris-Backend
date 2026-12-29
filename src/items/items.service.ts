@@ -12,12 +12,12 @@ import {
   UpdateSerializedItemDto,
   UpdateBulkItemDto,
 } from './dto/update-item.dto';
-import { DatabaseService } from 'src/database/database.service';
+import { DatabaseService } from '../database/database.service';
 import {
   Prisma,
   ResourceEventType,
   SerialiazedStockState,
-} from 'src/generated/prisma/client';
+} from '../generated/prisma/client';
 import { CreateResourceEventDto } from './dto/create-resource-event.dto';
 
 @Injectable()

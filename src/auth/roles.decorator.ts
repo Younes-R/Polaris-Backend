@@ -1,6 +1,6 @@
 import { applyDecorators, SetMetadata } from '@nestjs/common';
 import { ApiForbiddenResponse } from '@nestjs/swagger';
-import { UserRole } from 'src/generated/prisma/enums';
+import { UserRole } from '../generated/prisma/enums';
 
 // export const Roles = (...roles: UserRole[]) => SetMetadata('roles', roles);
 
